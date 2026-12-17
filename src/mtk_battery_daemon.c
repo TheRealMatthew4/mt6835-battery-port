@@ -5089,9 +5089,14 @@ static int mtk_battery_resume(struct mtk_battery *gm)
 	return 0;
 }
 
+/* vegas: no Android fuelgauged on Linux; use the in-kernel algorithm by default. */
+static bool use_daemon;
+module_param(use_daemon, bool, 0444);
+MODULE_PARM_DESC(use_daemon, "Use the Android fuelgauged daemon instead of the kernel algorithm");
+
 bool is_daemon_support(struct mtk_battery *gm)
 {
-	bool is_support = true;
+	bool is_support = use_daemon;
 
 	pr_notice("%s: is_support = %d\n", __func__, is_support);
 	return is_support;
