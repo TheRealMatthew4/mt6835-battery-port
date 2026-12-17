@@ -78,35 +78,26 @@ void __attribute__ ((weak))
 void enable_gauge_irq(struct mtk_gauge *gauge,
 	enum gauge_irq irq)
 {
-	struct irq_desc *desc;
+	struct irq_data *d;
 
-	if (irq >= GAUGE_IRQ_MAX)
+	/* vegas: irq_to_desc is not exported on mainline; skip absent IRQs */
+	if (irq >= GAUGE_IRQ_MAX || gauge->irq_no[irq] <= 0)
 		return;
-
-	desc = irq_to_desc(gauge->irq_no[irq]);
-	bm_debug("%s irq_no:%d:%d depth:%d\n",
-		__func__, irq, gauge->irq_no[irq],
-		desc->depth);
-	if (desc->depth == 1)
+	d = irq_get_irq_data(gauge->irq_no[irq]);
+	if (d && irqd_irq_disabled(d))
 		enable_irq(gauge->irq_no[irq]);
 }
 
 void disable_gauge_irq(struct mtk_gauge *gauge,
 	enum gauge_irq irq)
 {
-	struct irq_desc *desc;
+	struct irq_data *d;
 
-	if (irq >= GAUGE_IRQ_MAX)
+	/* vegas: irq_to_desc is not exported on mainline; skip absent IRQs */
+	if (irq >= GAUGE_IRQ_MAX || gauge->irq_no[irq] <= 0)
 		return;
-
-	if (gauge->irq_no[irq] == 0)
-		return;
-
-	desc = irq_to_desc(gauge->irq_no[irq]);
-	bm_debug("%s irq_no:%d:%d depth:%d\n",
-		__func__, irq, gauge->irq_no[irq],
-		desc->depth);
-	if (desc->depth == 0)
+	d = irq_get_irq_data(gauge->irq_no[irq]);
+	if (d && !irqd_irq_disabled(d))
 		disable_irq_nosync(gauge->irq_no[irq]);
 }
 
@@ -701,7 +692,7 @@ static int battery_psy_get_property(struct power_supply *psy,
 		val->intval = bs_data->bat_status;
 		break;
 	case POWER_SUPPLY_PROP_HEALTH:
-		bs_data->bat_health = mmi_batt_health_check();
+		bs_data->bat_health = POWER_SUPPLY_HEALTH_GOOD; /* vegas: Moto health check not ported */
 		val->intval = bs_data->bat_health;
 		break;
 	case POWER_SUPPLY_PROP_PRESENT:
@@ -3566,8 +3557,8 @@ void fg_drv_thread_hrtimer_init(struct mtk_battery *gm)
 	ktime_t ktime;
 
 	ktime = ktime_set(10, 0);
-	hrtimer_init(&gm->fg_hrtimer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-	gm->fg_hrtimer.function = fg_drv_thread_hrtimer_func;
+	hrtimer_setup(&gm->fg_hrtimer, fg_drv_thread_hrtimer_func,
+		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	hrtimer_start(&gm->fg_hrtimer, ktime, HRTIMER_MODE_REL);
 }
 
@@ -3584,7 +3575,7 @@ static void tracking_timer_work_handler(struct work_struct *data)
 	wakeup_fg_algo(gm, FG_INTR_FG_TIME);
 }
 
-static enum alarmtimer_restart tracking_timer_callback(
+static void tracking_timer_callback(
 	struct alarm *alarm, ktime_t now)
 {
 	struct mtk_battery *gm;
@@ -3593,7 +3584,7 @@ static enum alarmtimer_restart tracking_timer_callback(
 		struct mtk_battery, tracking_timer);
 	bm_debug("[%s]\n", __func__);
 	schedule_work(&gm->tracking_timer_work);
-	return ALARMTIMER_NORESTART;
+	return;
 }
 
 static void one_percent_timer_work_handler(struct work_struct *data)
@@ -3606,7 +3597,7 @@ static void one_percent_timer_work_handler(struct work_struct *data)
 	wakeup_fg_algo_cmd(gm, FG_INTR_FG_TIME, 0, 1);
 }
 
-static enum alarmtimer_restart one_percent_timer_callback(
+static void one_percent_timer_callback(
 	struct alarm *alarm, ktime_t now)
 {
 	struct mtk_battery *gm;
@@ -3615,7 +3606,7 @@ static enum alarmtimer_restart one_percent_timer_callback(
 		struct mtk_battery, one_percent_timer);
 	bm_debug("[%s]\n", __func__);
 	schedule_work(&gm->one_percent_timer_work);
-	return ALARMTIMER_NORESTART;
+	return;
 }
 
 static void sw_uisoc_timer_work_handler(struct work_struct *data)
@@ -3632,7 +3623,7 @@ static void sw_uisoc_timer_work_handler(struct work_struct *data)
 		wakeup_fg_algo(gm, FG_INTR_BAT_INT2_LT);
 }
 
-static enum alarmtimer_restart sw_uisoc_timer_callback(
+static void sw_uisoc_timer_callback(
 	struct alarm *alarm, ktime_t now)
 {
 	struct mtk_battery *gm;
@@ -3641,7 +3632,7 @@ static enum alarmtimer_restart sw_uisoc_timer_callback(
 		struct mtk_battery, sw_uisoc_timer);
 	bm_debug("[%s]\n", __func__);
 	schedule_work(&gm->sw_uisoc_timer_work);
-	return ALARMTIMER_NORESTART;
+	return;
 }
 
 /* ============================================================ */
@@ -4081,7 +4072,7 @@ static int shutdown_event_handler(struct mtk_battery *gm)
 
 }
 
-static enum alarmtimer_restart power_misc_kthread_fgtimer_func(
+static void power_misc_kthread_fgtimer_func(
 	struct alarm *alarm, ktime_t now)
 {
 	struct shutdown_controller *info =
@@ -4089,7 +4080,7 @@ static enum alarmtimer_restart power_misc_kthread_fgtimer_func(
 			alarm, struct shutdown_controller, kthread_fgtimer);
 
 	wake_up_power_misc(info);
-	return ALARMTIMER_NORESTART;
+	return;
 }
 
 static void power_misc_handler(void *arg)

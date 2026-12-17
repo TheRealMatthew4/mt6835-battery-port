@@ -417,7 +417,7 @@ err:
 }
 
 static int pmic_adc_of_xlate(struct iio_dev *indio_dev,
-			     const struct of_phandle_args *iiospec)
+			     const struct fwnode_reference_args *iiospec)
 {
 	int i;
 	int channel = DT_CHANNEL_CONVERT(iiospec->args[0]);
@@ -434,7 +434,7 @@ static int pmic_adc_of_xlate(struct iio_dev *indio_dev,
 
 static const struct iio_info pmic_adc_info = {
 	.read_raw = &pmic_adc_read_raw,
-	.of_xlate = &pmic_adc_of_xlate,
+	.fwnode_xlate = &pmic_adc_of_xlate,
 };
 
 static int auxadc_get_uisoc(void)
@@ -605,15 +605,16 @@ static int auxadc_cali_imix_r(void)
 	return 0;
 }
 
-static int auxadc_suspend_enter(void)
+static int auxadc_suspend_enter(void *data)
 {
 	auxadc_cali_imix_r();
 	return 0;
 }
 
-static struct syscore_ops auxadc_syscore_ops = {
+static const struct syscore_ops auxadc_syscore_ops = {
 	.suspend = auxadc_suspend_enter,
 };
+static struct syscore auxadc_syscore = { .ops = &auxadc_syscore_ops };
 
 static int auxadc_get_data_from_dt(struct pmic_adc_device *adc_dev,
 				   struct iio_chan_spec *iio_chan,
@@ -742,7 +743,7 @@ static int pmic_adc_probe(struct platform_device *pdev)
 		return ret;
 	}
 	if (adc_dev->imix_r)
-		register_syscore_ops(&auxadc_syscore_ops);
+		register_syscore(&auxadc_syscore);
 	dev_info(&pdev->dev, "probe done\n");
 
 	return 0;
