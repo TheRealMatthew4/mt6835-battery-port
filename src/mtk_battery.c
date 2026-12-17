@@ -83,6 +83,12 @@ void enable_gauge_irq(struct mtk_gauge *gauge,
 	/* vegas: irq_to_desc is not exported on mainline; skip absent IRQs */
 	if (irq >= GAUGE_IRQ_MAX || gauge->irq_no[irq] <= 0)
 		return;
+	/* Only touch IRQs that have a handler: in kernel-algorithm mode most
+	 * gauge IRQs are never requested, and enabling them leaves an
+	 * unhandled interrupt firing on the PMIC.
+	 */
+	if (!irq_has_action(gauge->irq_no[irq]))
+		return;
 	d = irq_get_irq_data(gauge->irq_no[irq]);
 	if (d && irqd_irq_disabled(d))
 		enable_irq(gauge->irq_no[irq]);
@@ -95,6 +101,8 @@ void disable_gauge_irq(struct mtk_gauge *gauge,
 
 	/* vegas: irq_to_desc is not exported on mainline; skip absent IRQs */
 	if (irq >= GAUGE_IRQ_MAX || gauge->irq_no[irq] <= 0)
+		return;
+	if (!irq_has_action(gauge->irq_no[irq]))
 		return;
 	d = irq_get_irq_data(gauge->irq_no[irq]);
 	if (d && !irqd_irq_disabled(d))
@@ -4194,9 +4202,23 @@ int battery_psy_init(struct platform_device *pdev)
 		bm_err("[BAT_probe] %s: fail to get chg_psy !!\n", __func__);
 
 	battery_service_data_init(gm);
+	/* vegas: the mainline bq25890 driver registers without a DT node, so the
+	 * "charger" phandle lookup fails. Find it by name instead.
+	 */
+	if (IS_ERR_OR_NULL(gm->bs_data.chg_psy))
+		gm->bs_data.chg_psy = power_supply_get_by_name("bq25890-charger-0");
 	gm->bs_data.psy =
 		power_supply_register(
 			&(pdev->dev), &gm->bs_data.psd, &gm->bs_data.psy_cfg);
+	/* Receive the charger's change events (plug/unplug, charge state). */
+	if (!IS_ERR(gm->bs_data.psy) && !IS_ERR_OR_NULL(gm->bs_data.chg_psy)) {
+		static char *vegas_supplied_from[1];
+
+		vegas_supplied_from[0] = (char *)gm->bs_data.chg_psy->desc->name;
+		gm->bs_data.psy->supplied_from = vegas_supplied_from;
+		gm->bs_data.psy->num_supplies = 1;
+
+	}
 	if (IS_ERR(gm->bs_data.psy)) {
 		bm_err("[BAT_probe] power_supply_register Battery Fail !!\n");
 		ret = PTR_ERR(gm->bs_data.psy);
@@ -4520,6 +4542,9 @@ int battery_init(struct platform_device *pdev)
 	ret = mtk_battery_daemon_init(pdev);
 	b_recovery_mode = is_recovery_mode();
 	gm->is_probe_done = true;
+	/* vegas: pick up the current charger state now, not on the next event. */
+	if (!IS_ERR_OR_NULL(gm->bs_data.psy))
+		mtk_battery_external_power_changed(gm->bs_data.psy);
 
 	if (ret == 0 && b_recovery_mode == 0)
 		bm_err("[%s]: daemon mode DONE\n", __func__);
