@@ -18,3 +18,7 @@ make -C /path/to/mt6835-linux-6.19/build-v619 M="$PWD" ARCH=arm64 LLVM=1 -j"$(np
 ```
 
 See [`mt6835-mainline`](https://github.com/TheRealMatthew4/mt6835-mainline) for the overall project status and [`mt6835-linux-6.19`](https://github.com/TheRealMatthew4/mt6835-linux-6.19) for the kernel tree.
+
+## License
+
+GPL-2.0, see [`LICENSE`](LICENSE) and [`NOTICE.md`](NOTICE.md).
